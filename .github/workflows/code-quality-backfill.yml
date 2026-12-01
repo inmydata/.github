@@ -58,6 +58,8 @@
 #           required: false
 #   jobs:
 #     backfill:
+#       # Never on Production: see NOT ON PRODUCTION in code-quality.yml.
+#       if: github.ref != 'refs/heads/Production'
 #       uses: inmydata/.github/.github/workflows/code-quality-backfill.yml@main
 #       permissions:
 #         contents: read
@@ -115,6 +117,11 @@ permissions:
 
 jobs:
   backfill:
+    # Never on Production, in any repository: the same reason as the analyse
+    # job in code-quality.yml. This job can request an OIDC token, and a deploy
+    # role that trusts a repository's Production branch would accept one from
+    # it. github.ref is the caller's branch, so this covers every repository.
+    if: github.ref != 'refs/heads/Production'
     runs-on: ubuntu-latest
     steps:
       - name: Check out
