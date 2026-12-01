@@ -18,7 +18,7 @@
 # coverage report a hand-started run saved for the same branch, and uploads it
 # into this run under `reuse-as`, where code-quality.yml picks it up like any
 # other report. The figure then stays at its last measured value between hand
-# runs - describing the code as it was then, which the log says.A
+# runs - describing the code as it was then, which the log says.
 #
 # WHY IT IS A SEPARATE WORKFLOW
 #
@@ -42,7 +42,7 @@
 #         actions: read
 #     quality:
 #       needs: [coverage, last-coverage]
-#       if: ${{ !cancelled() }}
+#       if: ${{ !cancelled() && github.ref != 'refs/heads/Production' }}
 #       uses: inmydata/.github/.github/workflows/code-quality.yml@main
 #       with:
 #         coverage-artifact: ${{ github.event_name == 'workflow_dispatch' && 'coverage-reports' || 'coverage-reports-last' }}
