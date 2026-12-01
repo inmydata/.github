@@ -10,12 +10,27 @@
 #
 #   jobs:
 #     quality:
+#       if: github.ref != 'refs/heads/Production'
 #       uses: inmydata/.github/.github/workflows/code-quality.yml@main
 #       permissions:
 #         contents: read
 #         id-token: write
 #         pull-requests: read
 #       secrets: inherit
+#
+# NOT ON PRODUCTION
+#
+# The analyse job below never runs on Production, and nor does the backfill
+# job in code-quality-backfill.yml. Both can request an OIDC token, and both
+# workflows can be started by hand on any branch. A deploy role whose AWS trust
+# policy accepts any token from a repository's Production branch would accept
+# one from these jobs too. They only ask for a token meant for imdcq, which AWS
+# refuses, but any action in them could ask for one meant for AWS, so a
+# compromised action could deploy.
+# SonarQube analyses the integration branch, so skipping Production loses
+# nothing. In a called workflow github.ref is the caller's branch, so the
+# guard here protects every repository, whatever its caller says. The caller
+# blocks carry the same guard as a second layer.
 #
 # TEST COVERAGE
 #
@@ -49,8 +64,8 @@
 #       needs: [coverage, last-coverage]
 #       # Run the analysis even when tests fail or are skipped: the quality
 #       # figures are still worth having, and imdcq must never cost a
-#       # repository its analysis.
-#       if: ${{ !cancelled() }}
+#       # repository its analysis. Never on Production (see above).
+#       if: ${{ !cancelled() && github.ref != 'refs/heads/Production' }}
 #       uses: inmydata/.github/.github/workflows/code-quality.yml@main
 #       with:
 #         coverage-artifact: ${{ github.event_name == 'workflow_dispatch' && 'coverage-reports' || 'coverage-reports-last' }}
@@ -125,7 +140,11 @@ on:
         type: string
         default: 'https://sonar.inmydata.com'
       project-key:
-        description: SonarQube project key. Defaults to the repository name.
+        # The default is worked out once, as PROJECT_KEY on the job below.
+        description: >
+          SonarQube project key. Defaults to the repository name for inmydata
+          repositories, and to <organisation>_<repository> for any other
+          organisation, so that same-named repositories cannot share a project.
         required: false
         type: string
         default: ''
@@ -164,7 +183,23 @@ permissions:
 
 jobs:
   analyse:
+    # Never on Production, in any repository. This job can request an OIDC
+    # token, and Code Quality can be started by hand on any branch. A deploy
+    # role whose trust policy accepts any token from a repository's Production
+    # branch would accept one from this job too, so a compromised action here
+    # could deploy. SonarQube analyses the integration branch, so Production
+    # adds nothing. In a called workflow, github.ref is the caller's branch, so
+    # this one condition covers every repository, whatever its caller says.
+    if: github.ref != 'refs/heads/Production'
     runs-on: ubuntu-latest
+    env:
+      # The SonarQube project key, worked out once so the imdcq call and the
+      # scanner cannot disagree. A caller's project-key input wins. Otherwise
+      # inmydata repositories keep the plain repository name, which is what
+      # every existing project was created under, and any other organisation's
+      # repositories get <organisation>_<repository>, so that inmydata/api and
+      # dbappraise/api cannot land in one project (ADR-027). `==` ignores case.
+      PROJECT_KEY: ${{ inputs.project-key || (github.repository_owner == 'inmydata' && github.event.repository.name) || format('{0}_{1}', github.repository_owner, github.event.repository.name) }}
     steps:
       - name: Check out
         uses: actions/checkout@v6
@@ -204,7 +239,6 @@ jobs:
         continue-on-error: true
         env:
           IMDCQ_URL: ${{ inputs.imdcq-url }}
-          PROJECT_KEY: ${{ inputs.project-key || github.event.repository.name }}
           RUN_ID: ${{ steps.run.outputs.id }}
           # For tracing squash merges to their pull requests (ADR-017).
           GH_TOKEN: ${{ github.token }}
@@ -404,11 +438,12 @@ jobs:
 
           # Hard timeout matching the service's own budget (design SS5.3.3).
           # --fail-with-body so a non-2xx response is an error but still readable.
-          if curl -sS --fail-with-body --max-time 200 \
+          # The status is kept to tell a project key clash from other failures.
+          if http_status="$(curl -sS --fail-with-body --max-time 200 \
               -X POST "$IMDCQ_URL/v1/analyse" \
               -H "Authorization: Bearer $TOKEN" \
               -H 'Content-Type: application/json' \
-              --data @payload.json -o response.json; then
+              --data @payload.json -o response.json -w '%{http_code}')"; then
             jq '.report' response.json > reports/imdcq.json
             echo "imdcq measures:"
             jq -c '.measures' response.json
@@ -422,11 +457,28 @@ jobs:
                    "extractor's dependencies are installed on the imdcq host"\
                    "(npm install in tools/tsdoc), and see the service log."
             fi
+          elif [ "$http_status" = "409" ]; then
+            # The one failure that must not fail open: another repository
+            # already uses this project key, so scanning would overwrite its
+            # SonarQube project. The next step fails the job before the scan.
+            echo "::error::imdcq: $(jq -r '.detail // empty' response.json 2>/dev/null)"
+            echo "key_conflict=true" >> "$GITHUB_OUTPUT"
           else
             # Fail open: keep the empty report and let the scanner proceed.
             echo "::warning::imdcq analysis failed; continuing with an empty report"
             head -c 500 response.json 2>/dev/null || true
           fi
+
+      # Outside the imdcq step because that step continues on error, so it
+      # cannot fail the job itself. Failing here skips the scan below.
+      - name: Stop if the SonarQube project key is taken
+        if: ${{ steps.imdcq.outputs.key_conflict == 'true' }}
+        run: |
+          echo "::error::SonarQube project key '$PROJECT_KEY' is already used by"\
+               "another repository. Pass a different project-key input from this"\
+               "repository's workflow. The scan was skipped so that the other"\
+               "repository's SonarQube project is left alone."
+          exit 1
 
       # Fail open, like the imdcq step: a missing artifact - tests that crashed
       # before writing a report, say - costs the coverage figure, not the scan.
@@ -474,7 +526,7 @@ jobs:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL || inputs.sonar-host-url }}
         with:
           args: >
-            -Dsonar.projectKey=${{ inputs.project-key || github.event.repository.name }}
+            -Dsonar.projectKey=${{ env.PROJECT_KEY }}
             -Dsonar.externalIssuesReportPaths=reports/imdcq.json
             -Dsonar.analysis.imdcqRunId=${{ steps.run.outputs.id }}
             ${{ steps.coverage.outputs.args }}
