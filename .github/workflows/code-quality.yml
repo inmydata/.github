@@ -32,6 +32,16 @@
 # guard here protects every repository, whatever its caller says. The caller
 # blocks carry the same guard as a second layer.
 #
+# ACTIONS ARE PINNED TO COMMIT SHAs
+#
+# Every action in these workflows is referenced by a full commit SHA, with its
+# version in a comment, never by a tag such as @v7. A tag is a label its owner
+# can move to different code, and this job holds SONAR_TOKEN and can request an
+# OIDC token, so a moved tag would run unreviewed code with both. A SHA cannot
+# be moved. Keep it that way when upgrading: replace the SHA and the comment
+# together. The same applies in code-quality-backfill.yml,
+# code-quality-last-coverage.yml and the reference test-coverage.yml.
+#
 # TEST COVERAGE
 #
 # SonarQube does not run tests. It reads coverage reports the build has already
@@ -202,7 +212,7 @@ jobs:
       PROJECT_KEY: ${{ inputs.project-key || (github.repository_owner == 'inmydata' && github.event.repository.name) || format('{0}_{1}', github.repository_owner, github.event.repository.name) }}
     steps:
       - name: Check out
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Sonar needs full history to attribute issues to authors and dates.
           fetch-depth: 0
@@ -485,7 +495,7 @@ jobs:
       - name: Download coverage reports
         if: ${{ inputs.coverage-artifact != '' }}
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.coverage-artifact }}
           # Outside the checkout, so the scanner does not index the reports
@@ -520,7 +530,7 @@ jobs:
           echo "args=$args" >> "$GITHUB_OUTPUT"
 
       - name: SonarQube scan
-        uses: SonarSource/sonarqube-scan-action@v8.2.1
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL || inputs.sonar-host-url }}
