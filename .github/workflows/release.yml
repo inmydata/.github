@@ -1,0 +1,82 @@
+# Tags a release of this repository every time its workflows change on main.
+#
+# WHY
+#
+# Repositories call the shared workflows here pinned to a commit SHA, with the
+# release tag as a comment:
+#
+#   uses: inmydata/.github/.github/workflows/code-quality.yml@<sha> # v1.2.0
+#
+# A SHA can't be moved, so a change here reaches a caller only through a pull
+# request in that repository that moves its pin. Dependabot and Renovate raise
+# those pull requests, but they work out "newer" from version tags, and without
+# tags they have nothing to compare against. This workflow provides the tags.
+#
+# HOW
+#
+# Each push to main that changes a file under .github/workflows/ gets the next
+# minor version: v1.0.0, then v1.1.0, v1.2.0 and so on. The first is v1.0.0.
+# A commit that already has a version tag is left alone, so re-running a run is
+# harmless. For a major or patch release, create the tag by hand
+# (`gh release create v2.0.0 --target <sha> --generate-notes`); the next run
+# carries on from the highest version tag.
+#
+# Changes elsewhere (README.md, profile/, dependabot.yml) don't affect callers,
+# so they don't make a release. Start this workflow by hand (Actions -> Release
+# -> Run workflow) to release main as it stands.
+#
+# No action is used, not even checkout: the tags are read through the API and
+# the release is made with the gh CLI that GitHub's runners already have. This
+# job can write to the repository, so it runs nothing from outside it.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+  workflow_dispatch:
+
+permissions:
+  # To create the tag and the release.
+  contents: write
+
+# Two pushes close together must not both take the same next version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tag the next minor version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          # Every tag with the commit it points at, one per line.
+          tags="$(gh api "repos/$REPO/tags" --paginate --jq '.[] | "\(.name) \(.commit.sha)"')"
+          versions="$(printf '%s\n' "$tags" | awk '{print $1}' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)"
+
+          existing="$(printf '%s\n' "$tags" | awk -v sha="$SHA" '$2 == sha {print $1}' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)"
+          if [ -n "$existing" ]; then
+            echo "$SHA is already released as $existing; nothing to do."
+            exit 0
+          fi
+
+          latest="$(printf '%s\n' "$versions" | sed '/^$/d' | sort -V | tail -n 1)"
+          if [ -z "$latest" ]; then
+            next="v1.0.0"
+          else
+            IFS=. read -r major minor _ <<< "${latest#v}"
+            next="v${major}.$((minor + 1)).0"
+          fi
+
+          echo "Releasing $SHA as $next (previous: ${latest:-none})."
+          gh release create "$next" --repo "$REPO" --target "$SHA" \
+            --title "$next" --generate-notes
