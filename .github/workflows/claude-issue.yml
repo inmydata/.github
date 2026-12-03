@@ -170,7 +170,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: echo "name=${BASE_INPUT:-$DEFAULT_BRANCH}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.base.outputs.name }}
           fetch-depth: 0
