@@ -11,7 +11,7 @@
 #   jobs:
 #     quality:
 #       if: github.ref != 'refs/heads/Production'
-#       uses: inmydata/.github/.github/workflows/code-quality.yml@a308b0d2b418c31fc3ecfdeb38bfcd66fd6316e1 # main
+#       uses: inmydata/.github/.github/workflows/code-quality.yml@<sha> # <release>
 #       permissions:
 #         contents: read
 #         id-token: write
@@ -67,7 +67,7 @@
 #       uses: ./.github/workflows/test-coverage.yml
 #     last-coverage:
 #       if: github.event_name != 'workflow_dispatch'
-#       uses: inmydata/.github/.github/workflows/code-quality-last-coverage.yml@a308b0d2b418c31fc3ecfdeb38bfcd66fd6316e1 # main
+#       uses: inmydata/.github/.github/workflows/code-quality-last-coverage.yml@<sha> # <release>
 #       permissions:
 #         contents: read
 #         actions: read
@@ -77,7 +77,7 @@
 #       # figures are still worth having, and imdcq must never cost a
 #       # repository its analysis. Never on Production (see above).
 #       if: ${{ !cancelled() && github.ref != 'refs/heads/Production' }}
-#       uses: inmydata/.github/.github/workflows/code-quality.yml@a308b0d2b418c31fc3ecfdeb38bfcd66fd6316e1 # main
+#       uses: inmydata/.github/.github/workflows/code-quality.yml@<sha> # <release>
 #       with:
 #         coverage-artifact: ${{ github.event_name == 'workflow_dispatch' && 'coverage-reports' || 'coverage-reports-last' }}
 #       permissions:
@@ -116,11 +116,18 @@
 # publish this file. Published first, it fails every caller that doesn't yet
 # grant it, before any step runs.
 #
-# Callers pin this workflow to a commit SHA, not to main, so publishing a new
-# version of this file changes nothing until each caller moves its pin to the
-# new commit. Bump the pins in every calling repository as the last step of any
-# rollout. The SHA in the usage example above is always older than the commit
-# that contains it, so look up the current main SHA when copying the example.
+# Callers pin this workflow to a commit SHA, not to main, with the release tag
+# as a comment: `@<sha> # v1.2.0`. A SHA can't be moved to different code, so
+# publishing a new version of this file changes nothing until each caller moves
+# its pin. The .github repository's release.yml tags a new minor release each
+# time its workflows change on main, and each calling repository's dependency
+# bot (Dependabot or Renovate, covering GitHub Actions) then raises a pull
+# request moving the pin and the comment. Every caller needs such a bot, or it
+# stays on its release indefinitely. To pin a new caller, use the latest
+# release, the same SHA on every line:
+#
+#   tag=$(gh release view --repo inmydata/.github --json tagName --jq .tagName)
+#   gh api "repos/inmydata/.github/commits/$tag" --jq .sha
 #
 # Calling a reusable workflow from a private repository requires that
 # repository's Actions access settings to permit access from repositories in the

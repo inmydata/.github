@@ -10,7 +10,7 @@
 #   jobs:
 #     claude:
 #       if: github.event.label.name == 'imdcq:claude'
-#       uses: inmydata/.github/.github/workflows/claude-issue.yml@main
+#       uses: inmydata/.github/.github/workflows/claude-issue.yml@<sha> # <release>
 #       # with:
 #       #   check-workflow: code-quality.yml   # if the repository has one
 #       permissions:
@@ -23,6 +23,22 @@
 #
 # The caller's permissions are a ceiling. Each job below asks for only what it
 # needs, so Claude's job never holds `actions: write`.
+#
+# PIN THE CALLER TO A RELEASE, NEVER TO main
+#
+# The caller grants write access to code, pull requests and issues, and passes
+# CLAUDE_API_KEY. Pinned to `@main`, whatever is on main of this repository runs
+# with all of that in every calling repository, without review there. Pin to a
+# commit SHA, with the release tag as a comment, so a change only arrives
+# through a pull request in the calling repository that moves the pin:
+#
+#   tag=$(gh release view --repo inmydata/.github --json tagName --jq .tagName)
+#   gh api "repos/inmydata/.github/commits/$tag" --jq .sha
+#
+# release.yml tags a new minor release each time a workflow here changes. The
+# calling repository needs a dependency bot covering GitHub Actions (Dependabot
+# with package-ecosystem github-actions, or Renovate) to raise those pull
+# requests; without one it stays on its release until someone moves the pin.
 #
 # HOW IT WORKS
 #

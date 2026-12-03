@@ -60,7 +60,7 @@
 #     backfill:
 #       # Never on Production: see NOT ON PRODUCTION in code-quality.yml.
 #       if: github.ref != 'refs/heads/Production'
-#       uses: inmydata/.github/.github/workflows/code-quality-backfill.yml@a308b0d2b418c31fc3ecfdeb38bfcd66fd6316e1 # main
+#       uses: inmydata/.github/.github/workflows/code-quality-backfill.yml@<sha> # <release>
 #       permissions:
 #         contents: read
 #         id-token: write
