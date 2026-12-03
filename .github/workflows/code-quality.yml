@@ -11,12 +11,13 @@
 #   jobs:
 #     quality:
 #       if: github.ref != 'refs/heads/Production'
-#       uses: inmydata/.github/.github/workflows/code-quality.yml@main
+#       uses: inmydata/.github/.github/workflows/code-quality.yml@a308b0d2b418c31fc3ecfdeb38bfcd66fd6316e1 # main
 #       permissions:
 #         contents: read
 #         id-token: write
 #         pull-requests: read
-#       secrets: inherit
+#       secrets:
+#         SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 #
 # NOT ON PRODUCTION
 #
@@ -66,7 +67,7 @@
 #       uses: ./.github/workflows/test-coverage.yml
 #     last-coverage:
 #       if: github.event_name != 'workflow_dispatch'
-#       uses: inmydata/.github/.github/workflows/code-quality-last-coverage.yml@main
+#       uses: inmydata/.github/.github/workflows/code-quality-last-coverage.yml@a308b0d2b418c31fc3ecfdeb38bfcd66fd6316e1 # main
 #       permissions:
 #         contents: read
 #         actions: read
@@ -76,14 +77,15 @@
 #       # figures are still worth having, and imdcq must never cost a
 #       # repository its analysis. Never on Production (see above).
 #       if: ${{ !cancelled() && github.ref != 'refs/heads/Production' }}
-#       uses: inmydata/.github/.github/workflows/code-quality.yml@main
+#       uses: inmydata/.github/.github/workflows/code-quality.yml@a308b0d2b418c31fc3ecfdeb38bfcd66fd6316e1 # main
 #       with:
 #         coverage-artifact: ${{ github.event_name == 'workflow_dispatch' && 'coverage-reports' || 'coverage-reports-last' }}
 #       permissions:
 #         contents: read
 #         id-token: write
 #         pull-requests: read
-#       secrets: inherit
+#       secrets:
+#         SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 #
 # The artifact must hold a `coverage-reports/` directory with any of these,
 # named exactly so - which of them exist decides which scanner settings are
@@ -100,11 +102,12 @@
 # this workflow operates within, not a request that escalates - a reusable
 # workflow cannot hold more permission than its caller. Omitting it fails with
 # "requesting 'id-token: write', but is only allowed 'id-token: none'".
-# Note that `secrets: inherit` does not cover this: secrets and permissions are
-# separate mechanisms. The same error also appears when the org-level Workflow
-# permissions default is restrictive (Settings -> Actions -> General), or when
-# the caller declares a top-level permissions block that omits id-token - such a
-# block is exhaustive, so unlisted scopes drop to none.
+# Note that passing secrets (by name or with `secrets: inherit`) does not cover
+# this: secrets and permissions are separate mechanisms. The same error also
+# appears when the org-level Workflow permissions default is restrictive
+# (Settings -> Actions -> General), or when the caller declares a top-level
+# permissions block that omits id-token - such a block is exhaustive, so
+# unlisted scopes drop to none.
 #
 # The caller MUST also grant pull-requests: read, for the same reason. It lets
 # this workflow trace a squash-merged pull request back to its original commits,
@@ -112,6 +115,12 @@
 # first add it to every caller, which is harmless on its own, and only then
 # publish this file. Published first, it fails every caller that doesn't yet
 # grant it, before any step runs.
+#
+# Callers pin this workflow to a commit SHA, not to main, so publishing a new
+# version of this file changes nothing until each caller moves its pin to the
+# new commit. Bump the pins in every calling repository as the last step of any
+# rollout. The SHA in the usage example above is always older than the commit
+# that contains it, so look up the current main SHA when copying the example.
 #
 # Calling a reusable workflow from a private repository requires that
 # repository's Actions access settings to permit access from repositories in the
@@ -125,7 +134,8 @@ on:
       imdcq-url:
         # Normally left unset: the default below is the shared instance, and
         # this workflow is itself the one shared copy, so changing it there
-        # changes it for every repository at once. The input exists to override
+        # changes it for every repository once each moves its pin to the new
+        # commit. The input exists to override
         # it for a single caller - pointing at a staging instance, say.
         #
         # Deliberately not an organisation variable: those require GitHub Team
@@ -143,8 +153,9 @@ on:
       sonar-host-url:
         # The SonarQube address, held here for the same reason as imdcq-url: it
         # is not a secret, so a default here means no repository or organisation
-        # has to set anything. A repository's own SONAR_HOST_URL secret, if it
-        # has one, still takes precedence.
+        # has to set anything. A repository's own SONAR_HOST_URL secret takes
+        # precedence, but only if its caller passes it (by name, or with
+        # `secrets: inherit`); a caller passing only SONAR_TOKEN gets this default.
         description: Base URL of the SonarQube server. Defaults to the shared instance.
         required: false
         type: string
@@ -172,8 +183,9 @@ on:
     # call time, and that check does not see secrets arriving via
     # `secrets: inherit` - so callers using inherit fail with "Secret
     # SONAR_TOKEN is required, but not provided while calling" even when the
-    # repository defines it. Marking them optional lets inherit supply them, and
-    # the preflight step below fails with a message that says what to do.
+    # repository defines it. Marking them optional allows callers to pass
+    # secrets explicitly or use inherit, and the preflight step below fails
+    # with a message that says what to do.
     #
     # SONAR_HOST_URL is only an optional override of the sonar-host-url input.
     secrets:
@@ -217,11 +229,12 @@ jobs:
           # Sonar needs full history to attribute issues to authors and dates.
           fetch-depth: 0
 
-      # The secrets are declared optional so that `secrets: inherit` works (see
-      # the note above), which means their absence has to be caught here instead
-      # of by the call-time check. Failing with a specific message beats letting
-      # the scanner fail later with an authentication error that does not say
-      # which secret is missing or where to define it.
+      # The secrets are declared optional so callers can pass them explicitly
+      # or use `secrets: inherit` (see the note above), which means their
+      # absence has to be caught here instead of by the call-time check. Failing
+      # with a specific message beats letting the scanner fail later with an
+      # authentication error that does not say which secret is missing or where
+      # to define it.
       - name: Check Sonar secrets are present
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -231,7 +244,8 @@ jobs:
                  "SONAR_TOKEN is an organisation secret on ${GITHUB_REPOSITORY_OWNER}."\
                  "Check that its repository access includes ${GITHUB_REPOSITORY}"\
                  "(organisation Settings -> Secrets and variables -> Actions -> SONAR_TOKEN)."\
-                 "Also check the caller passes 'secrets: inherit'. Secrets defined on the"\
+                 "Also check the caller passes it, by name under secrets: or with secrets: inherit."\
+                 "Secrets defined on the"\
                  ".github repository that hosts this workflow are never used."
             exit 1
           fi
