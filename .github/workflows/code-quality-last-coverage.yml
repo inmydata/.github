@@ -36,20 +36,22 @@
 #       uses: ./.github/workflows/test-coverage.yml
 #     last-coverage:
 #       if: github.event_name != 'workflow_dispatch'
-#       uses: inmydata/.github/.github/workflows/code-quality-last-coverage.yml@main
+#       uses: inmydata/.github/.github/workflows/code-quality-last-coverage.yml@a308b0d2b418c31fc3ecfdeb38bfcd66fd6316e1 # main
 #       permissions:
 #         contents: read
 #         actions: read
 #     quality:
 #       needs: [coverage, last-coverage]
 #       if: ${{ !cancelled() && github.ref != 'refs/heads/Production' }}
-#       uses: inmydata/.github/.github/workflows/code-quality.yml@main
+#       uses: inmydata/.github/.github/workflows/code-quality.yml@a308b0d2b418c31fc3ecfdeb38bfcd66fd6316e1 # main
 #       with:
 #         coverage-artifact: ${{ github.event_name == 'workflow_dispatch' && 'coverage-reports' || 'coverage-reports-last' }}
 #       permissions:
 #         contents: read
 #         id-token: write
-#       secrets: inherit
+#         pull-requests: read
+#       secrets:
+#         SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 #
 # The hand-run report has to outlive the gap between hand runs, so the
 # repository's test-coverage.yml keeps its upload for 90 days rather than one.
